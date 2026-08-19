@@ -1,18 +1,19 @@
-# Simple c/c++ resource compiler
+# Simple C/C++ resource compiler
 
 The `ircc` program packages the target files into a key-value store that can be connected to a C++ and C program.
 
 ## Installation
 ```bash
-cmake .
-cmake --build . 
-cmake --install .
+cmake -S . -B build
+cmake --build build
+cmake --install build
 ```
-It install `ircc` binary and `ircc/ircc.h` header. Header contains access and list methods for c and c++ projects.
+This installs the `ircc` binary and the `ircc/ircc.h` public header. Use
+`--prefix` with `cmake --install` to choose a custom installation prefix.
 
 ## Example 
 
-hello.txt: 
+helloworld.txt:
 ```
 HelloWorld
 ```
@@ -28,7 +29,8 @@ resources.txt:
 another_key ./foo.txt
 ```
 
-If you have files `hello.txt`, `foo.txt`, `resources.txt` then the `ircc` command give you cpp file:
+Given `helloworld.txt`, `foo.txt`, and `resources.txt`, `ircc` generates a
+standalone C++ source file:
 ```bash
 ircc resources.txt -o ircc_resources.gen.cpp
 ``` 
@@ -46,7 +48,6 @@ const char* const IRCC_RESOURCES_1 =
 struct key_value_size IRCC_RESOURCES_[] = {
 	{"/hello", IRCC_RESOURCES_0, 10},
 	{"another_key", IRCC_RESOURCES_1, 15},
-	{"/image", IRCC_RESOURCES_2, 38905},
 	{NULL, NULL, 0}};
 
 /// ... helper functions 
@@ -55,23 +56,21 @@ struct key_value_size IRCC_RESOURCES_[] = {
 It can be used in program:
 ```c++
 #include <iostream>
-#include <string>
-
-extern std::string ircc_string(const char *key);
+#include <ircc/ircc.h>
 
 int main()
 {
     std::string resource = ircc_string("/hello");
-    std::cout << hello << std::endl;
+    std::cout << resource << std::endl;
     return 0;
 }
 ``` 
 
 ## List of access methods:
 ```c++
-extern std::string ircc_string(const char *key);
-extern std::vector<uint8_t> ircc_vector(const char *key);
-extern std::pair<const char*, size_t> ircc_pair(const char *key);
+extern std::string ircc_string(const std::string &key);
+extern std::vector<uint8_t> ircc_vector(const std::string &key);
+extern std::pair<const char*, size_t> ircc_pair(const std::string &key);
 extern "C" const char *ircc_c_string(const char *key, size_t *sizeptr);
 ```
 
@@ -81,32 +80,42 @@ extern std::vector<std::string> ircc_keys();
 extern "C" const char *ircc_name_by_no(size_t no);
 ```
 
-## C style.
-`ircc` can create c-style files with `c_only` key (Only c-style functions will be added):
+## C style
+`ircc` can generate C source with `--c_only`. Only the C API is emitted:
 ```bash
 ircc resources.txt -o ircc_resources.gen.c --c_only 
 ```
 
-## CMake example:
-It can be used with cmake with `add_custom_command`:
+## CMake example
+It can be used with CMake through `add_custom_command`:
 
 ```cmake
-project(ircc)
-cmake_minimum_required(VERSION 3.0)
-set(CMAKE_BUILD_TYPE RelWithDebInfo)
+cmake_minimum_required(VERSION 3.10)
+project(my_app LANGUAGES CXX)
 
-set(SOURCES 
-	main.cpp
-    ircc_resources.gen.cpp)
+find_program(IRCC_EXECUTABLE NAMES ircc)
+if(NOT IRCC_EXECUTABLE)
+    message(FATAL_ERROR "Could not find the ircc executable")
+endif()
 
-add_executable(cmake_runtest ${SOURCES})
+set(RESOURCE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/resources.txt")
+set(GENERATED_RESOURCES "${CMAKE_CURRENT_BINARY_DIR}/ircc_resources.gen.cpp")
 
-execute_process(COMMAND ircc resources.txt -o ircc_resources.gen.cpp --sources-cmake
-                OUTPUT_VARIABLE RESOURCE_LIST)
-add_custom_command(OUTPUT ircc_resources.gen.cpp
-    COMMAND ircc resources.txt -o ircc_resources.gen.cpp
-    DEPENDS ${RESOURCE_LIST} # for rebuild on resourses change
+execute_process(
+    COMMAND "${IRCC_EXECUTABLE}" --sources-cmake "${RESOURCE_MANIFEST}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE RESOURCE_LIST
+    OUTPUT_STRIP_TRAILING_WHITESPACE
 )
+add_custom_command(
+    OUTPUT "${GENERATED_RESOURCES}"
+    COMMAND "${IRCC_EXECUTABLE}" "${RESOURCE_MANIFEST}" -o "${GENERATED_RESOURCES}"
+    DEPENDS "${IRCC_EXECUTABLE}" "${RESOURCE_MANIFEST}" ${RESOURCE_LIST}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VERBATIM
+)
+
+add_executable(my_app main.cpp "${GENERATED_RESOURCES}")
 ```
 
 ## Comments and directory syntax
@@ -120,7 +129,7 @@ If you have project tree like
 	resources.txt
 	...
 ```
-then script resources.txt 
+then `resources.txt`
 ```bash
 # It is directory syntax
 /web/ ./web/

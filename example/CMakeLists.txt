@@ -1,16 +1,49 @@
-project(ircc)
-cmake_minimum_required(VERSION 3.0)
-set(CMAKE_BUILD_TYPE RelWithDebInfo)
+cmake_minimum_required(VERSION 3.10)
+project(ircc_example LANGUAGES CXX)
 
-set(SOURCES 
-	main.cpp
-    ircc_resources.gen.cpp)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
 
-add_executable(server ${SOURCES})
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-execute_process(COMMAND ircc resources.txt -o ircc_resources.gen.cpp --sources-cmake
-                OUTPUT_VARIABLE RESOURCE_LIST)
-add_custom_command(OUTPUT ircc_resources.gen.cpp
-    COMMAND ircc resources.txt -o ircc_resources.gen.cpp
-    DEPENDS ${RESOURCE_LIST}
+find_program(IRCC_EXECUTABLE NAMES ircc)
+if(NOT IRCC_EXECUTABLE)
+    message(FATAL_ERROR "Could not find the ircc executable")
+endif()
+find_package(Threads REQUIRED)
+
+set(RESOURCE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/resources.txt")
+execute_process(
+    COMMAND "${IRCC_EXECUTABLE}" --sources-cmake "${RESOURCE_MANIFEST}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    RESULT_VARIABLE IRCC_SOURCES_RESULT
+    OUTPUT_VARIABLE RESOURCE_LIST
+    OUTPUT_STRIP_TRAILING_WHITESPACE
 )
+if(NOT IRCC_SOURCES_RESULT EQUAL 0)
+    message(FATAL_ERROR "ircc failed to read ${RESOURCE_MANIFEST}")
+endif()
+
+set(RESOURCE_DEPENDENCIES)
+foreach(RESOURCE IN LISTS RESOURCE_LIST)
+    get_filename_component(
+        RESOURCE_ABSOLUTE "${RESOURCE}" ABSOLUTE
+        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    list(APPEND RESOURCE_DEPENDENCIES "${RESOURCE_ABSOLUTE}")
+endforeach()
+
+set(GENERATED_RESOURCES "${CMAKE_CURRENT_BINARY_DIR}/ircc_resources.gen.cpp")
+add_custom_command(
+    OUTPUT "${GENERATED_RESOURCES}"
+    COMMAND "${IRCC_EXECUTABLE}" "${RESOURCE_MANIFEST}" -o "${GENERATED_RESOURCES}"
+    DEPENDS "${IRCC_EXECUTABLE}" "${RESOURCE_MANIFEST}" ${RESOURCE_DEPENDENCIES}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VERBATIM
+)
+
+add_executable(server main.cpp "${GENERATED_RESOURCES}")
+target_link_libraries(server PRIVATE Threads::Threads)

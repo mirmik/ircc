@@ -13,5 +13,13 @@ int main()
         printf("Test test failed.\n");
     else
         printf("Test test passed.\n");
+
+    size = 123;
+    const char *missing = ircc_c_string("zzzz_missing", &size);
+    if (missing != NULL || size != 123)
+    {
+        printf("Missing key test failed.\n");
+        test_failed = 1;
+    }
     return test_failed;
 }

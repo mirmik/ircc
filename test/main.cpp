@@ -1,6 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <string>
@@ -45,38 +46,51 @@ TEST_CASE("image")
 
 TEST_CASE("find all")
 {
-    const char *resource;
-    size_t size;
-
     SUBCASE("a")
     {
         auto [resource, size] = ircc_pair("/image");
+        CHECK_NE(resource, nullptr);
+        CHECK_EQ(size, 38905);
     }
     SUBCASE("b")
     {
         auto [resource, size] = ircc_pair("/hello");
+        CHECK_NE(resource, nullptr);
+        CHECK_EQ(size, 10);
     }
     SUBCASE("c")
     {
         auto [resource, size] = ircc_pair("another_key");
+        CHECK_NE(resource, nullptr);
+        CHECK_EQ(size, 15);
     }
-
-    CHECK_NE(resource, nullptr);
 }
 
 TEST_CASE("directory syntax")
 {
-    const char *resource;
-    size_t size;
-
     SUBCASE("b")
     {
         auto [resource, size] = ircc_pair("/web/index.html");
+        CHECK_NE(resource, nullptr);
+        CHECK_EQ(size, 0);
     }
     SUBCASE("c")
     {
         auto [resource, size] = ircc_pair("/web/functions.json");
+        CHECK_NE(resource, nullptr);
+        CHECK_EQ(size, 0);
     }
+}
 
-    CHECK_NE(resource, nullptr);
+TEST_CASE("missing key")
+{
+    size_t size = 123;
+    CHECK_EQ(ircc_c_string("zzzz_missing", &size), nullptr);
+    CHECK_EQ(size, 123);
+    CHECK(ircc_string("zzzz_missing").empty());
+    CHECK(ircc_vector("zzzz_missing").empty());
+
+    auto [resource, pair_size] = ircc_pair("zzzz_missing");
+    CHECK_EQ(resource, nullptr);
+    CHECK_EQ(pair_size, 0);
 }

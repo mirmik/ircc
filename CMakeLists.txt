@@ -1,18 +1,20 @@
-project(ircc)
-cmake_minimum_required(VERSION 3.0)
-set(CMAKE_BUILD_TYPE RelWithDebInfo)
+cmake_minimum_required(VERSION 3.10)
+project(ircc LANGUAGES CXX)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(SOURCES 
-	src/main.cpp)
-
-add_executable(ircc ${SOURCES})
+add_executable(ircc src/main.cpp)
 set_target_properties(ircc PROPERTIES PUBLIC_HEADER src/ircc.h)
 
-target_link_libraries(ircc)
+include(GNUInstallDirs)
 
 install(TARGETS ircc 
-	DESTINATION /usr/local/bin	
-    PUBLIC_HEADER DESTINATION "/usr/local/include/ircc"
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ircc
 )

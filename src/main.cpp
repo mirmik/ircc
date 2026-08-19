@@ -1,10 +1,13 @@
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <getopt.h>
 #include <iostream>
 #include <functional>
+#include <iterator>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -96,21 +99,34 @@ void for_each_directory_file_recursive(
     }
 }
 
-std::vector<KeySource> get_sources_from_file(std::string listfile)
+std::vector<KeySource> get_sources_from_file(const std::string &listfile)
 {
     std::vector<KeySource> sources;
     std::ifstream file(listfile);
+    if (!file)
+        throw std::runtime_error("Could not open resource list " + listfile);
+
     std::string line;
+    size_t line_number = 0;
     while (std::getline(file, line))
     {
+        ++line_number;
         auto trimmed_line = trim(line);
         if (trimmed_line.size() == 0)
             continue;
         if (trimmed_line[0] == '#')
             continue;
 
-        std::string key = trimmed_line.substr(0, trimmed_line.find(" "));
-        std::string source = trimmed_line.substr(trimmed_line.find(" ") + 1);
+        const auto separator = trimmed_line.find_first_of(" \t");
+        if (separator == std::string::npos)
+            throw std::runtime_error("Invalid entry in " + listfile + ":" +
+                                     std::to_string(line_number));
+
+        std::string key = trimmed_line.substr(0, separator);
+        std::string source = trim(trimmed_line.substr(separator + 1));
+        if (source.empty())
+            throw std::runtime_error("Missing source path in " + listfile +
+                                     ":" + std::to_string(line_number));
 
         if (is_directory(source))
         {
@@ -121,7 +137,7 @@ std::vector<KeySource> get_sources_from_file(std::string listfile)
                     auto filepath = std::filesystem::path(file);
                     auto dirpath = std::filesystem::path(source);
                     auto relative_path = filepath.lexically_relative(dirpath);
-                    auto join_path = key + std::string(relative_path);
+                    auto join_path = key + relative_path.generic_string();
                     sources.push_back(KeySource{join_path, file});
                 });
         }
@@ -136,11 +152,11 @@ std::vector<KeySource> get_sources_from_file(std::string listfile)
 size_t check_exists(const std::vector<KeySource> &sources)
 {
     size_t errors = 0;
-    for (auto source : sources)
+    for (const auto &source : sources)
     {
         if (!std::ifstream(source.source).good())
         {
-            std::cout << "Fatal: Could not open file " << source.source
+            std::cerr << "Fatal: Could not open file " << source.source
                       << std::endl;
             errors++;
         }
@@ -156,20 +172,16 @@ void sort_sources(std::vector<KeySource> &sources)
               { return a.key < b.key; });
 }
 
-KeyText keysource_to_keytext(KeySource source)
+KeyText keysource_to_keytext(const KeySource &source)
 {
-    char buf[1024];
-    std::ifstream file(source.source);
-    std::string text;
-    int readed;
-    while ((readed = file.readsome(buf, sizeof(buf))) > 0)
-    {
-        text.append(buf, readed);
-    }
+    std::ifstream file(source.source, std::ios::binary);
+    std::string text(std::istreambuf_iterator<char>{file},
+                     std::istreambuf_iterator<char>{});
     return KeyText{source.key, text};
 }
 
-std::vector<KeyText> keysources_to_keytexts(std::vector<KeySource> sources)
+std::vector<KeyText> keysources_to_keytexts(
+    const std::vector<KeySource> &sources)
 {
     std::vector<KeyText> keytexts;
     std::transform(sources.begin(),
@@ -179,17 +191,20 @@ std::vector<KeyText> keysources_to_keytexts(std::vector<KeySource> sources)
     return keytexts;
 }
 
-KeyBytes keytext_to_keybytes(KeyText text)
+KeyBytes keytext_to_keybytes(const KeyText &text)
 {
     std::string bytes;
     for (char c : text.text)
     {
-        bytes += "\\x" + uint8_to_hex(c);
+        const auto byte =
+            static_cast<uint8_t>(static_cast<unsigned char>(c));
+        bytes += "\\x" + uint8_to_hex(byte);
     }
     return KeyBytes{text.key, bytes};
 }
 
-std::vector<KeyBytes> keytexts_to_keybytes(std::vector<KeyText> keytexts)
+std::vector<KeyBytes> keytexts_to_keybytes(
+    const std::vector<KeyText> &keytexts)
 {
     std::vector<KeyBytes> keybytes;
     std::transform(keytexts.begin(),
@@ -199,7 +214,7 @@ std::vector<KeyBytes> keytexts_to_keybytes(std::vector<KeyText> keytexts)
     return keybytes;
 }
 
-KeyBytesDivided keybytes_to_keybytesdivided(KeyBytes keybytes, int tabs)
+KeyBytesDivided keybytes_to_keybytesdivided(const KeyBytes &keybytes, int tabs)
 {
     size_t size = keybytes.bytes.size();
     size_t writed = 0;
@@ -236,15 +251,17 @@ std::string compile_headers(bool cpp_enabled)
         headers += "#include <vector>\n";
         headers += "#include <utility>\n";
     }
+    headers += "#include <stdint.h>\n";
     headers += "#include <string.h>\n";
     headers += "#include <stdlib.h>\n";
     return headers;
 }
 
-std::string compile_ircc_resources_consts(std::vector<KeyBytes> keybytes)
+std::string compile_ircc_resources_consts(
+    const std::vector<KeyBytes> &keybytes)
 {
     std::string compiled;
-    for (int i = 0; i < keybytes.size(); i++)
+    for (size_t i = 0; i < keybytes.size(); i++)
     {
         compiled +=
             "const char* const IRCC_RESOURCES_" + std::to_string(i) + " = \n";
@@ -254,7 +271,8 @@ std::string compile_ircc_resources_consts(std::vector<KeyBytes> keybytes)
     return compiled;
 }
 
-std::string compile_ircc_resources_map_cstyle(std::vector<KeyBytes> keybytes)
+std::string compile_ircc_resources_map_cstyle(
+    const std::vector<KeyBytes> &keybytes)
 {
 
     std::string compiled = "";
@@ -286,15 +304,14 @@ std::string text_binary_search_function()
 {
     return R"(struct key_value_size *ircc_binary_search(const char *key)
 {
-    int low = 0;
-    int high = sizeof(IRCC_RESOURCES_) / sizeof(IRCC_RESOURCES_[0]) - 1;
-    int mid;
-    while (low <= high)
+    size_t low = 0;
+    size_t high = sizeof(IRCC_RESOURCES_) / sizeof(IRCC_RESOURCES_[0]) - 1;
+    while (low < high)
     {
-        mid = (low + high) / 2;
+        size_t mid = low + (high - low) / 2;
         int cmp = strcmp(key, IRCC_RESOURCES_[mid].key);
         if (cmp < 0)
-            high = mid - 1;
+            high = mid;
         else if (cmp > 0)
             low = mid + 1;
         else
@@ -369,17 +386,20 @@ std::vector<std::string> ircc_keys()
 )";
 }
 
-bool is_rebuild_needed(std::vector<KeySource> keysources, std::string outfile)
+bool is_rebuild_needed(const std::vector<KeySource> &keysources,
+                       const std::string &listfile,
+                       const std::string &outfile)
 {
     if (!std::filesystem::exists(outfile))
         return true;
-    if (keysources.size() == 0)
-        return false;
     /// outfile modification time
     std::filesystem::file_time_type outfile_mtime =
         std::filesystem::last_write_time(outfile);
 
-    for (auto keysource : keysources)
+    if (std::filesystem::last_write_time(listfile) > outfile_mtime)
+        return true;
+
+    for (const auto &keysource : keysources)
     {
         if (std::filesystem::last_write_time(keysource.source) > outfile_mtime)
             return true;
@@ -393,9 +413,10 @@ void print_help()
     std::cout << "Options:\n";
     std::cout << "\t-h, --help\tShow this help\n";
     std::cout << "\t-c, --c_only\tMake C file instead C++\n";
+    std::cout << "\t-o, --output\tSet the output file\n";
     std::cout << "For build systems compatible:\n";
-    std::cout << "\t-s, --sources\tprint list of resourse pathes\n";
-    std::cout << "\t-S, --sources-cmake\tprint list of resourse pathes in "
+    std::cout << "\t-s, --sources\tprint list of resource paths\n";
+    std::cout << "\t-S, --sources-cmake\tprint list of resource paths in "
                  "cmake compatible format\n";
     std::cout << "\t-k, --keys\tprint list of keys\n";
     std::cout << "\t-n, --is-rebuild-needed\tprint yes if rebuild needed. "
@@ -425,7 +446,7 @@ int main(int argc, char **argv)
     int opt = 0;
 
     while ((opt = getopt_long(
-                argc, argv, "hco:ksS", long_options, &long_index)) != -1)
+                argc, argv, "hco:ksSn", long_options, &long_index)) != -1)
     {
         switch (opt)
         {
@@ -475,7 +496,10 @@ int main(int argc, char **argv)
         exit(-1);
     }
 
-    if (OUTFILE.empty())
+    const bool output_file_needed =
+        IS_REBUILD_NEEDED_MODE ||
+        (!PRINT_KEYS_MODE && !PRINT_SOURCES_MODE && !PRINT_SOURCES_CMAKE_MODE);
+    if (OUTFILE.empty() && output_file_needed)
     {
         std::cout << "Output file is needed. Use -o option.\n";
         print_help();
@@ -483,20 +507,39 @@ int main(int argc, char **argv)
     }
 
     std::string listfile = argv[optind];
-    auto sources = get_sources_from_file(listfile);
+    std::vector<KeySource> sources;
+    try
+    {
+        sources = get_sources_from_file(listfile);
+    }
+    catch (const std::exception &error)
+    {
+        std::cerr << "Fatal: " << error.what() << std::endl;
+        return 1;
+    }
 
-    int errors = check_exists(sources);
+    size_t errors = check_exists(sources);
     if (errors > 0)
     {
-        std::cout << "Fatal: " << errors << " errors occurred." << std::endl;
+        std::cerr << "Fatal: " << errors << " errors occurred." << std::endl;
         exit(1);
     }
 
     sort_sources(sources);
 
+    auto duplicate = std::adjacent_find(
+        sources.begin(), sources.end(), [](const auto &left, const auto &right)
+        { return left.key == right.key; });
+    if (duplicate != sources.end())
+    {
+        std::cerr << "Fatal: Duplicate resource key " << duplicate->key
+                  << std::endl;
+        return 1;
+    }
+
     if (IS_REBUILD_NEEDED_MODE)
     {
-        if (is_rebuild_needed(sources, OUTFILE))
+        if (is_rebuild_needed(sources, listfile, OUTFILE))
             std::cout << "yes" << std::endl;
         else
             std::cout << "no" << std::endl;
@@ -533,6 +576,12 @@ int main(int argc, char **argv)
     auto texts = keysources_to_keytexts(sources);
     auto keybytes = keytexts_to_keybytes(texts);
     std::ofstream out(OUTFILE);
+    if (!out)
+    {
+        std::cerr << "Fatal: Could not open output file " << OUTFILE
+                  << std::endl;
+        return 1;
+    }
     out << compile_headers(CPP_ENABLED);
     out << "\n";
     out << compile_ircc_resources_consts(keybytes);
@@ -550,5 +599,11 @@ int main(int argc, char **argv)
         out << text_cxx_functions();
     }
     out.close();
+    if (!out)
+    {
+        std::cerr << "Fatal: Could not write output file " << OUTFILE
+                  << std::endl;
+        return 1;
+    }
     return 0;
 }
