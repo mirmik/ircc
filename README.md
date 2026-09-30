@@ -140,3 +140,12 @@ will have the same effect as
 /web/foo.json ./web/foo.json
 /web/bar.json ./web/bar.json
 ```
+
+## CMake integration
+
+The project supports `add_subdirectory` without a system installation.
+`ircc` is the generator target and `ircc_headers` supplies C/C++ headers.
+`cmake/IrccResources.cmake` provides `ircc_resources(output [C_ONLY])` for
+build-time generation from `resources.txt`, tracking changes, additions and
+removals in resource directories. `MANIFEST` selects another list file.
+Set `IRCC_BUILD_TESTS=OFF` to omit the resource and CLI tests.
