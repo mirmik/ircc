@@ -149,3 +149,13 @@ The project supports `add_subdirectory` without a system installation.
 build-time generation from `resources.txt`, tracking changes, additions and
 removals in resource directories. `MANIFEST` selects another list file.
 Set `IRCC_BUILD_TESTS=OFF` to omit the resource and CLI tests.
+
+Multiple manifests can be generated in one CMake directory. Each manifest and
+language has its own output; repeated calls for the same pair reuse it. Use the
+returned output variable instead of assuming a fixed generated filename.
+
+`ircc -n resources.txt -o ircc_resources.gen.cpp` checks modification times
+and the resource inventory stored in the generated source. Adding or removing a
+directory resource therefore requires regeneration even when the remaining files
+have not changed. Outputs from older versions without the inventory are rebuilt
+once.

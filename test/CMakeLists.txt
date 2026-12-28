@@ -32,6 +32,18 @@ target_include_directories(ircc_cpp_tests PRIVATE .)
 add_executable(ircc_c_tests main.c "${GENERATED_C}")
 target_link_libraries(ircc_c_tests PRIVATE ircc_headers)
 
+# Two manifests of each language must coexist in this directory.
+ircc_resources(ESCAPED_CPP MANIFEST escaped-resources.txt)
+ircc_resources(ESCAPED_C C_ONLY MANIFEST escaped-resources.txt)
+ircc_resources(ESCAPED_CPP_AGAIN MANIFEST escaped-resources.txt)
+if(NOT ESCAPED_CPP STREQUAL ESCAPED_CPP_AGAIN)
+    message(FATAL_ERROR "Repeated manifest must reuse its generated source")
+endif()
+add_executable(ircc_escaped_cpp_tests escaped_keys.c "${ESCAPED_CPP}")
+target_link_libraries(ircc_escaped_cpp_tests PRIVATE ircc_headers)
+add_executable(ircc_escaped_c_tests escaped_keys.c "${ESCAPED_C}")
+target_link_libraries(ircc_escaped_c_tests PRIVATE ircc_headers)
+
 enable_testing()
 add_test(NAME ircc_cpp_tests COMMAND ircc_cpp_tests)
 add_test(NAME ircc_c_tests COMMAND ircc_c_tests)
@@ -62,3 +74,11 @@ add_test(
             -o "${CMAKE_CURRENT_BINARY_DIR}/missing.gen.cpp"
 )
 set_tests_properties(ircc_missing_manifest PROPERTIES WILL_FAIL TRUE)
+
+add_test(NAME ircc_escaped_cpp_tests COMMAND ircc_escaped_cpp_tests)
+add_test(NAME ircc_escaped_c_tests COMMAND ircc_escaped_c_tests)
+add_test(NAME ircc_rebuild_inventory
+    COMMAND "${CMAKE_COMMAND}"
+        "-DIRCC=$<TARGET_FILE:ircc>"
+        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/rebuild-inventory"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/rebuild_needed.cmake")
