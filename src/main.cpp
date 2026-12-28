@@ -59,6 +59,48 @@ std::string uint8_to_hex(uint8_t in)
     return {buf, 2};
 }
 
+// Keep printable keys readable but preserve the exact bytes in C and C++.
+// Fixed-width octal escapes cannot consume a following digit or form a trigraph.
+std::string escape_key(const std::string &key)
+{
+    std::string escaped;
+    for (unsigned char byte : key)
+    {
+        if (byte == '"' || byte == '\\')
+        {
+            escaped += '\\';
+            escaped += static_cast<char>(byte);
+        }
+        else if (byte >= 0x20 && byte <= 0x7e && byte != '?')
+            escaped += static_cast<char>(byte);
+        else
+        {
+            escaped += '\\';
+            escaped += static_cast<char>('0' + (byte >> 6));
+            escaped += static_cast<char>('0' + ((byte >> 3) & 7));
+            escaped += static_cast<char>('0' + (byte & 7));
+        }
+    }
+    return escaped;
+}
+
+// Persist the sorted key/source inventory in the generated file itself.
+// Hex fields with explicit separators avoid collisions and unsafe comment text.
+std::string source_inventory(const std::vector<KeySource> &sources)
+{
+    std::string inventory = "/* ircc-inputs-v1\n";
+    for (const auto &source : sources)
+    {
+        for (unsigned char byte : source.key)
+            inventory += uint8_to_hex(byte);
+        inventory += ':';
+        for (unsigned char byte : source.source)
+            inventory += uint8_to_hex(byte);
+        inventory += '\n';
+    }
+    return inventory + " */";
+}
+
 std::string trim(const std::string &view)
 {
     if (view.size() == 0)
@@ -279,7 +321,7 @@ std::string compile_ircc_resources_map_cstyle(
     compiled += "struct key_value_size IRCC_RESOURCES_[] = {\n";
     for (size_t i = 0; i < keybytes.size(); ++i)
     {
-        compiled += "\t{\"" + keybytes[i].key + "\", ";
+        compiled += "\t{\"" + escape_key(keybytes[i].key) + "\", ";
         compiled += "IRCC_RESOURCES_" + std::to_string(i);
         compiled += ", ";
         compiled += std::to_string(keybytes[i].bytes.size() / 4);
@@ -397,6 +439,14 @@ bool is_rebuild_needed(const std::vector<KeySource> &keysources,
         std::filesystem::last_write_time(outfile);
 
     if (std::filesystem::last_write_time(listfile) > outfile_mtime)
+        return true;
+
+    // Timestamps alone cannot detect removed files or additions with old mtimes.
+    std::ifstream previous(outfile);
+    const auto inventory = source_inventory(keysources) + "\n";
+    std::string stored(inventory.size(), '\0');
+    previous.read(stored.data(), static_cast<std::streamsize>(stored.size()));
+    if (!previous || stored != inventory)
         return true;
 
     for (const auto &keysource : keysources)
@@ -525,6 +575,14 @@ int main(int argc, char **argv)
         exit(1);
     }
 
+    for (const auto &source : sources)
+    {
+        if (source.key.find('\0') != std::string::npos)
+        {
+            std::cerr << "Fatal: Resource key contains a NUL byte" << std::endl;
+            return 1;
+        }
+    }
     sort_sources(sources);
 
     auto duplicate = std::adjacent_find(
@@ -582,6 +640,7 @@ int main(int argc, char **argv)
                   << std::endl;
         return 1;
     }
+    out << source_inventory(sources) << "\n";
     out << compile_headers(CPP_ENABLED);
     out << "\n";
     out << compile_ircc_resources_consts(keybytes);

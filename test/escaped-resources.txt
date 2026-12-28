@@ -1,0 +1,4 @@
+/quote"key ./foo.txt
+/slash\nkey ./foo.txt
+/trigraph??/ ./foo.txt
+/utf8/ку7 ./foo.txt
